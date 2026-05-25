@@ -1,75 +1,53 @@
 import { useState, useEffect } from 'react';
+import { supabase } from './supabase';
+import Login from './components/Login';
+import Register from './components/Register';
+import PropertyList from './components/PropertyList';
+import './App.css';
 
 function App() {
-  const [tasks, setTasks] = useState(() => {
-    try {
-      const saved = localStorage.getItem('tasks');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [inputText, setInputText] = useState('');
+  // 認証セッション（null = 未ログイン）
+  const [session, setSession] = useState(null);
+  // 初期セッション確認中フラグ
+  const [loading, setLoading] = useState(true);
+  // 認証画面の表示切り替え（'login' | 'register'）
+  const [authView, setAuthView] = useState('login');
 
   useEffect(() => {
-    localStorage.setItem('tasks', JSON.stringify(tasks));
-  }, [tasks]);
+    // 既存セッションを確認
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      setLoading(false);
+    });
 
-  const addTask = () => {
-    const text = inputText.trim();
-    if (!text) return;
-    setTasks([...tasks, { id: Date.now(), text, completed: false }]);
-    setInputText('');
-  };
+    // 認証状態の変化（ログイン・ログアウト）を監視
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+    });
 
-  const toggleTask = (id) => {
-    setTasks(tasks.map(task =>
-      task.id === id ? { ...task, completed: !task.completed } : task
-    ));
-  };
+    // クリーンアップ：コンポーネントアンマウント時に購読を解除
+    return () => subscription.unsubscribe();
+  }, []);
 
-  const deleteTask = (id) => {
-    setTasks(tasks.filter(task => task.id !== id));
-  };
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter') addTask();
-  };
-
-  return (
-    <div className="container">
-      <h1>タスクボード</h1>
-
-      <div className="input-area">
-        <input
-          type="text"
-          value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="タスクを入力..."
-        />
-        <button onClick={addTask}>追加</button>
+  // セッション確認中はローディング表示
+  if (loading) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-spinner"></div>
+        <p>読み込み中...</p>
       </div>
+    );
+  }
 
-      {tasks.length === 0 ? (
-        <p className="empty-message">タスクがありません</p>
-      ) : (
-        <ul className="task-list">
-          {tasks.map(task => (
-            <li key={task.id} className={`task-item${task.completed ? ' completed' : ''}`}>
-              <input
-                type="checkbox"
-                checked={task.completed}
-                onChange={() => toggleTask(task.id)}
-              />
-              <span className="task-text">{task.text}</span>
-              <button className="delete-btn" onClick={() => deleteTask(task.id)}>削除</button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
+  // 未ログインの場合はログイン画面 or 会員登録画面を表示
+  if (!session) {
+    return authView === 'login'
+      ? <Login onSwitchToRegister={() => setAuthView('register')} />
+      : <Register onSwitchToLogin={() => setAuthView('login')} />;
+  }
+
+  // ログイン済みの場合は物件一覧画面を表示
+  return <PropertyList session={session} />;
 }
 
 export default App;
